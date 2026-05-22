@@ -1,7 +1,7 @@
 /**
  * 本地 MySQL 数据库操作模块
  * 用于存储邮箱凭证、登录日志、AccessToken 等
- * 
+ *
  * 功能:
  * - 数据库连接池管理
  * - 邮箱资产操作
@@ -10,6 +10,7 @@
  * - 错误快照记录
  */
 
+require('dotenv').config();
 const mysql = require('mysql2/promise');
 
 // 数据库配置

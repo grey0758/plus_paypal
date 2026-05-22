@@ -833,42 +833,58 @@ async function handleVerification(page, phoneData) {
         console.warn(`⚠️ 最终确认按钮: ${e.message}`);
     }
     
-    // 获取验证码
-    console.log('[步骤] 获取短信验证码...');
-    try {
-        const apiKey = phoneData.sms_api_key || '';
-        const apiUrl = phoneData.api_url || '';
-        
-        let code = null;
-        for (let i = 0; i < 20; i++) {
+    // 点击 Agree & Create Account 后立即开始获取验证码（PayPal 发送短信需要时间）
+    console.log('[步骤] 提交账户并获取验证码...');
+    
+    // 启动验证码获取任务
+    const getCodePromise = (async () => {
+        for (let i = 0; i < 30; i++) {
             try {
-                code = await smsCode.getCodeFromApi(apiUrl, apiKey, phoneData.phone, 30, 5000);
-                if (code) break;
+                const result = await smsCode.fetchCodeWithPhone({
+                    phone: phoneData.phone,
+                    apiKey: phoneData.sms_api_key || '',
+                    apiUrl: phoneData.api_url || '',
+                    type: 'paypal',
+                    sessionId: `paypal-v6-${Date.now()}`,
+                    maxRetries: 1,
+                    interval: 5000
+                });
+                if (result && result.code) {
+                    return result.code;
+                }
             } catch (e) {}
-            await page.waitForTimeout(3000);
+            await page.waitForTimeout(2000);
         }
+        return null;
+    })();
+    
+    // 等待验证码输入框出现，同时等待验证码
+    console.log('[步骤] 等待验证码输入框...');
+    try {
+        const codeField = page.locator('input[maxlength="6"], input[maxlength="4"], input[name="code"], input#otc_code').first();
+        await codeField.waitFor({ state: 'visible', timeout: 60000 });
+        console.log('✅ 验证码输入框已出现');
+        
+        // 等待验证码获取完成
+        const code = await getCodePromise;
         
         if (code) {
-            console.log(`✅ 验证码: ${code}`);
+            console.log(`✅ 获取到验证码: ${code}`);
+            await humanFillInput(page, codeField, code, true);
+            console.log('✅ 已填写验证码');
             
-            // 填写验证码
-            const codeField = page.locator('input[maxlength="6"], input[maxlength="4"], input[name="code"], input#otc_code').first();
-            if (await codeField.isVisible({ timeout: 5000 }).catch(() => false)) {
-                await humanFillInput(page, codeField, code, true);
-                console.log('✅ 已填写验证码');
-                
-                // 点击验证
-                const verifyBtn = page.locator('button:has-text("Verify"), button:has-text("Confirm"), button:has-text("Submit")').first();
-                if (await verifyBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-                    await verifyBtn.click();
-                    console.log('✅ 已点击验证');
-                }
+            // 点击验证
+            await page.waitForTimeout(500);
+            const verifyBtn = page.locator('button:has-text("Verify"), button:has-text("Confirm"), button:has-text("Submit")').first();
+            if (await verifyBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+                await verifyBtn.click();
+                console.log('✅ 已点击验证');
             }
         } else {
-            throw new Error('手机号短信验证异常：长时间未收到验证码');
+            console.warn('⚠️ 未获取到验证码');
         }
     } catch (e) {
-        console.warn(`⚠️ 验证码获取失败: ${e.message}`);
+        console.warn(`⚠️ 验证码输入框等待失败: ${e.message}`);
     }
     
     // 等待支付结果
@@ -927,16 +943,20 @@ async function main() {
         console.log(`Email: ${session.email}`);
         console.log(`PayPal URL: ${session.paypal_url ? session.paypal_url.substring(0, 80) + '...' : 'N/A'}`);
         
-        // 3. 获取手机号（使用 paypal_phones 表）
-        const [phones] = await pool.query(
-            'SELECT id, phone, phone_prefix, sms_api_key, api_url FROM paypal_phones WHERE in_use = 0 AND (status = "正常" OR status = "可用" OR status = "active") LIMIT 1'
-        );
+        // 3. 获取手机号（使用 sms-code 模块）
+        const phoneResult = await smsCode.fetchPayPalCode({
+            sessionId: `paypal-v6-${Date.now()}`
+        });
         
-        if (!phones || phones.length === 0) {
+        if (!phoneResult || !phoneResult.phone) {
             throw new Error('没有可用的手机号');
         }
         
-        const phoneData = phones[0];
+        const phoneData = {
+            phone: phoneResult.phone,
+            sms_api_key: phoneResult.api_key || '',
+            api_url: phoneResult.api_url || ''
+        };
         console.log(`📱 手机号: ${phoneData.phone}`);
         
         // 4. 获取信用卡信息（使用本项目模块）
