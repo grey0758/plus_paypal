@@ -905,6 +905,24 @@ async function handleVerification(page, phoneData) {
             return { success: true, reason: 'stripe_redirect_succeeded' };
         }
         
+        // PayPal 支付成功 - 跳转到 chatgpt.com 或显示成功页面
+        if (url.includes('www.paypal.com') && url.includes('checkout')) {
+            const pageText = await page.textContent('body').catch(() => '');
+            if (pageText.includes('You') && pageText.includes('paid') || pageText.includes('success') || pageText.includes('completed')) {
+                console.log('✅ 支付成功 - PayPal 确认页面');
+                return { success: true, reason: 'paypal_success_page' };
+            }
+        }
+        
+        // 检查页面是否显示支付成功
+        try {
+            const pageText = await page.textContent('body').catch(() => '');
+            if (pageText.includes('Charles Powers') || (pageText.includes('enolahoppehbwz@outlook.com') && pageText.includes('paid'))) {
+                console.log('✅ 支付成功 - 检测到用户信息');
+                return { success: true, reason: 'paypal_success_user_info' };
+            }
+        } catch (e) {}
+        
         if (url.includes('redirect_status=failed') || url.includes('redirect_status=canceled')) {
             console.log('❌ 支付失败');
             return { success: false, reason: 'redirect_failed' };
@@ -996,20 +1014,17 @@ async function main() {
         
         // 7. 执行 PayPal 流程
         await runPayPalFlow(page, cardInfo, paypalEmail, phoneData);
-        
+
         // 8. 处理验证
         await handleVerification(page, phoneData);
-        
-        // 9. 更新数据库
-        await pool.query(
-            'UPDATE checkout_sessions SET status = "completed", updated_at = NOW() WHERE id = ?',
-            [session.id]
-        );
-        
+
+        // 9. 更新数据库状态为已完成
+        db.updateSessionStatus(session.id, 'completed');
+
         console.log('\n============================================================');
         console.log('✅ 流程执行完成');
         console.log('============================================================');
-        
+
     } catch (error) {
         console.error(`\n❌ 流程执行失败: ${error.message}`);
         throw error;

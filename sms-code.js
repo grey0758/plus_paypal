@@ -111,6 +111,44 @@ async function smsApiRequest(apiUrl, apiKey, action, params = {}) {
 }
 
 /**
+ * 从响应中提取验证码
+ * 支持格式:
+ * - STATUS_OK:123456
+ * - yes|PayPal: 852242 is your security code...
+ * - {"code": 200, "data": {"sms": "123456"}}
+ */
+function extractCodeFromResponse(response) {
+    const text = typeof response === 'string' ? response : JSON.stringify(response);
+    
+    // 格式: STATUS_OK:123456
+    if (text.includes('STATUS_OK:')) {
+        const match = text.match(/STATUS_OK[:：](\d+)/);
+        if (match) return match[1];
+    }
+    
+    // 格式: yes|PayPal: 852242 is your security code...
+    if (text.includes('yes|')) {
+        const match = text.match(/yes\|[^:：]*[:：]\s*(\d{4,8})/);
+        if (match) return match[1];
+        
+        // 备用: 直接提取数字
+        const numMatch = text.match(/yes\|.*?(\d{4,8})/);
+        if (numMatch) return numMatch[1];
+    }
+    
+    // JSON 格式
+    try {
+        const json = typeof response === 'string' ? JSON.parse(response) : response;
+        if (json.data?.sms) return String(json.data.sms);
+        if (json.sms) return String(json.sms);
+        if (json.code && typeof json.code === 'string') return json.code;
+        if (json.verificationCode) return json.verificationCode;
+    } catch {}
+    
+    return null;
+}
+
+/**
  * 获取验证码（轮询）
  */
 async function getCodeFromApi(apiUrl, apiKey, requestId, maxRetries = 30, interval = 5000) {
@@ -126,13 +164,16 @@ async function getCodeFromApi(apiUrl, apiKey, requestId, maxRetries = 30, interv
                 id: requestId
             });
             
+            // 使用通用提取函数
+            const code = extractCodeFromResponse(response);
+            
+            if (code) {
+                console.log(`[SMS] ✅ 获取到验证码: ${code}`);
+                return code;
+            }
+            
+            // 处理状态消息
             if (typeof response === 'string') {
-                if (response.startsWith('STATUS_OK:')) {
-                    const code = response.split(':')[1];
-                    console.log(`[SMS] ✅ 获取到验证码: ${code}`);
-                    return code;
-                }
-                
                 if (response === 'STATUS_WAIT_CODE') {
                     if (pollRound === 1 || pollRound % 5 === 0) {
                         console.log(`[SMS] 等待验证码... ${pollRound}/${maxRetries}`);
@@ -141,11 +182,20 @@ async function getCodeFromApi(apiUrl, apiKey, requestId, maxRetries = 30, interv
                     console.log(`[SMS] 等待验证码重发...`);
                 } else if (response === 'STATUS_CANCEL') {
                     throw new Error('验证码请求已被取消');
+                } else if (response.startsWith('no|')) {
+                    if (pollRound === 1 || pollRound % 5 === 0) {
+                        console.log(`[SMS] 暂无验证码... ${pollRound}/${maxRetries}`);
+                    }
+                } else if (response.startsWith('yes|')) {
+                    // 这种情况理论上在上面已经处理了
+                    console.log(`[SMS] 检测到验证码响应: ${response.substring(0, 50)}...`);
                 }
-                
             } else {
-                if (response.status === 'READY' && response.code) {
-                    return response.code;
+                // JSON 响应
+                if (response.status === 'WAIT' || response.status === 'PENDING') {
+                    if (pollRound === 1 || pollRound % 5 === 0) {
+                        console.log(`[SMS] 等待验证码... ${pollRound}/${maxRetries}`);
+                    }
                 }
             }
             
