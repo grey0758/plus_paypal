@@ -1,0 +1,37 @@
+{
+  "name": "gpt-login-system",
+  "version": "1.0.0",
+  "description": "GPT 登录系统 - 使用 BitBrowser 指纹浏览器 + wyx66 邮件 API 完成 GPT OAuth 登录",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "login": "node index.js login",
+    "pool": "node index.js pool",
+    "batch": "node index.js batch",
+    "test:email": "node index.js test:email",
+    "test:browser": "node index.js test:browser",
+    "db:init": "node -e \"require('./db').getPool().query('SELECT 1').then(() => console.log('DB connected')).catch(e => console.error('DB error:', e.message))\""
+  },
+  "keywords": [
+    "gpt",
+    "chatgpt",
+    "oauth",
+    "login",
+    "bitbrowser",
+    "automation"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.6.0",
+    "dotenv": "^16.3.1",
+    "mysql2": "^3.6.5",
+    "playwright": "^1.40.0",
+    "socks-proxy-agent": "^8.0.2",
+    "https-proxy-agent": "^7.0.2"
+  },
+  "devDependencies": {},
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}
