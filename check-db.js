@@ -1,22 +1,36 @@
+require('dotenv').config();
 const mysql = require('mysql2/promise');
 
-async function check() {
-    const conn = await mysql.createConnection({
-        host: '103.73.161.157',
-        user: 'plus_app',
-        password: 'cwaQT9Zi2WkGHABtzrs5JuUMv1pb',
-        database: 'plus_papay'
-    });
+async function checkDB() {
+    const config = {
+        host: process.env.DB_HOST || '103.73.161.157',
+        port: process.env.DB_PORT || 3306,
+        user: process.env.DB_USER || 'plus_app',
+        password: process.env.DB_PASSWORD || 'cwaQT9Zi2WkGHABtzrs5JuUMv1pb',
+        database: process.env.DB_NAME || 'plus_papay'
+    };
     
-    console.log('=== access_tokens 表 ===');
-    const [rows] = await conn.execute('SELECT id, email, LEFT(access_token, 50) as token_preview, LENGTH(access_token) as token_len, chatgpt_plan_type, created_at FROM access_tokens ORDER BY created_at DESC LIMIT 5');
-    console.table(rows);
-    
-    console.log('\n=== pool_emails 表 (uniquefarrell) ===');
-    const [emails] = await conn.execute("SELECT id, email, registered, registered_at FROM pool_emails WHERE email LIKE '%uniquefarrell%'");
-    console.table(emails);
-    
-    await conn.end();
+    let connection;
+    try {
+        console.log('连接数据库:', config.host);
+        connection = await mysql.createConnection(config);
+        console.log('✅ 连接成功\n');
+        
+        // 查看所有表
+        const [tables] = await connection.query('SHOW TABLES');
+        console.log('📊 数据库表:');
+        tables.forEach(t => console.log('  -', Object.values(t)[0]));
+        
+        console.log('\n--- checkout_sessions 表 ---');
+        const [sessions] = await connection.query('SELECT id, email, paypal_url, status, created_at FROM checkout_sessions ORDER BY created_at DESC LIMIT 3');
+        console.log(JSON.stringify(sessions, null, 2));
+        
+    } catch (e) {
+        console.error('❌ 错误:', e.message);
+    } finally {
+        if (connection) await connection.end();
+        process.exit();
+    }
 }
 
-check().catch(console.error);
+checkDB();

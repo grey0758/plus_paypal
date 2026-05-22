@@ -9,7 +9,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const { BrowserChannel } = require('./bitbrowser-module/browser-channel');
-const db = require('./database-module');
+const db = require('./sqlite-db');
 const creditCard = require('./credit-card');
 const smsCode = require('./sms-code');
 
@@ -925,20 +925,15 @@ async function main() {
     
     try {
         // 1. 获取数据库连接
-        const dbModule = require('./database-module');
-        const pool = dbModule.getPool();
-        console.log('[DB] 数据库连接池已创建');
+        console.log('[DB] SQLite 数据库已连接');
         
         // 2. 获取账户信息
-        const [sessions] = await pool.query(
-            'SELECT * FROM checkout_sessions WHERE status = "pending" ORDER BY RAND() LIMIT 1'
-        );
+        const session = db.getPendingSession();
         
-        if (!sessions || sessions.length === 0) {
+        if (!session) {
             throw new Error('没有待处理的 checkout session');
         }
         
-        const session = sessions[0];
         console.log('========== 获取到 Checkout Session ==========');
         console.log(`Email: ${session.email}`);
         console.log(`PayPal URL: ${session.paypal_url ? session.paypal_url.substring(0, 80) + '...' : 'N/A'}`);

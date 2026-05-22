@@ -28,7 +28,7 @@
  */
 
 const axios = require('axios');
-const db = require('./database-module');
+const db = require('./sqlite-db');
 
 // 服务类型常量
 const PHONE_TYPES = {
@@ -192,7 +192,7 @@ async function fetchPayPalCode(options = {}) {
     try {
         // 1. 从数据库获取可用手机号
         console.log('[PayPal SMS] 步骤1: 从数据库获取手机号...');
-        phoneRecord = await db.getAvailablePayPalPhone(country);
+        phoneRecord = await db.getAvailablePayPalPhoneAsync(country);
         
         if (!phoneRecord) {
             throw new Error('没有可用的 PayPal 手机号，请先导入手机号到数据库');
@@ -205,10 +205,10 @@ async function fetchPayPalCode(options = {}) {
         console.log(`[PayPal SMS] API Key: ${api_key.substring(0, 10)}...`);
         
         // 2. 锁定手机号
-        await db.lockPayPalPhone(phone, sessionId);
+        await db.lockPayPalPhoneAsync(phone, sessionId);
         
         // 3. 创建验证码记录
-        verificationId = await db.saveSmsVerification({
+        verificationId = await db.saveSmsVerificationAsync({
             phone,
             phone_type: PHONE_TYPES.PAYPAL,
             session_id: sessionId,
@@ -224,7 +224,7 @@ async function fetchPayPalCode(options = {}) {
         const duration = Date.now() - startTime;
         
         // 5. 更新记录
-        await db.updateSmsVerification(verificationId, {
+        await db.updateSmsVerificationAsync(verificationId, {
             code,
             status: 'success',
             duration_ms: duration
@@ -254,7 +254,7 @@ async function fetchPayPalCode(options = {}) {
         
         // 更新失败记录
         if (verificationId) {
-            await db.updateSmsVerification(verificationId, {
+            await db.updateSmsVerificationAsync(verificationId, {
                 status: 'failed',
                 error_message: error.message,
                 duration_ms: duration
@@ -263,8 +263,8 @@ async function fetchPayPalCode(options = {}) {
         
         // 释放手机号
         if (phone) {
-            await db.releasePayPalPhone(phone);
-            await db.markPayPalPhoneFailed(phone, error.message);
+            await db.releasePayPalPhoneAsync(phone);
+            await db.markPayPalPhoneFailedAsync(phone, error.message);
         }
         
         console.error('='.repeat(50));
@@ -316,7 +316,7 @@ async function fetchOAuthCode(options = {}) {
     try {
         // 1. 从数据库获取可用手机号
         console.log('[OAuth SMS] 步骤1: 从数据库获取手机号...');
-        phoneRecord = await db.getAvailableOAuthPhone(country);
+        phoneRecord = await db.getAvailableOAuthPhoneAsync(country);
         
         if (!phoneRecord) {
             throw new Error('没有可用的 OAuth 手机号，请先导入手机号到数据库');
@@ -329,10 +329,10 @@ async function fetchOAuthCode(options = {}) {
         console.log(`[OAuth SMS] API Key: ${api_key.substring(0, 10)}...`);
         
         // 2. 锁定手机号
-        await db.lockOAuthPhone(phone, sessionId);
+        await db.lockOAuthPhoneAsync(phone, sessionId);
         
         // 3. 创建验证码记录
-        verificationId = await db.saveSmsVerification({
+        verificationId = await db.saveSmsVerificationAsync({
             phone,
             phone_type: PHONE_TYPES.OAUTH,
             session_id: sessionId,
@@ -347,14 +347,14 @@ async function fetchOAuthCode(options = {}) {
         const duration = Date.now() - startTime;
         
         // 5. 更新记录
-        await db.updateSmsVerification(verificationId, {
+        await db.updateSmsVerificationAsync(verificationId, {
             code,
             status: 'success',
             duration_ms: duration
         });
         
         // 6. 标记手机号成功
-        await db.markOAuthPhoneSuccess(phone);
+        await db.markOAuthPhoneSuccessAsync(phone);
         
         console.log('='.repeat(50));
         console.log(`[OAuth SMS] ✅ 成功`);
@@ -377,7 +377,7 @@ async function fetchOAuthCode(options = {}) {
         
         // 更新失败记录
         if (verificationId) {
-            await db.updateSmsVerification(verificationId, {
+            await db.updateSmsVerificationAsync(verificationId, {
                 status: 'failed',
                 error_message: error.message,
                 duration_ms: duration
@@ -386,8 +386,8 @@ async function fetchOAuthCode(options = {}) {
         
         // 释放手机号
         if (phone) {
-            await db.releaseOAuthPhone(phone);
-            await db.markOAuthPhoneFailed(phone, error.message);
+            await db.releaseOAuthPhoneAsync(phone);
+            await db.markOAuthPhoneFailedAsync(phone, error.message);
         }
         
         console.error('='.repeat(50));
@@ -440,7 +440,7 @@ async function fetchCodeWithPhone(options = {}) {
     
     try {
         // 1. 创建验证码记录
-        verificationId = await db.saveSmsVerification({
+        verificationId = await db.saveSmsVerificationAsync({
             phone,
             phone_type: type,
             session_id: sessionId,
@@ -453,7 +453,7 @@ async function fetchCodeWithPhone(options = {}) {
         const duration = Date.now() - startTime;
         
         // 3. 更新记录
-        await db.updateSmsVerification(verificationId, {
+        await db.updateSmsVerificationAsync(verificationId, {
             code,
             status: 'success',
             duration_ms: duration
@@ -479,7 +479,7 @@ async function fetchCodeWithPhone(options = {}) {
         const duration = Date.now() - startTime;
         
         if (verificationId) {
-            await db.updateSmsVerification(verificationId, {
+            await db.updateSmsVerificationAsync(verificationId, {
                 status: 'failed',
                 error_message: error.message,
                 duration_ms: duration

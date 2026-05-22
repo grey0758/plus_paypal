@@ -24,13 +24,13 @@
   "license": "MIT",
   "dependencies": {
     "axios": "^1.6.0",
+    "better-sqlite3": "^12.10.0",
     "dotenv": "^16.3.1",
+    "https-proxy-agent": "^7.0.2",
     "mysql2": "^3.6.5",
     "playwright": "^1.40.0",
-    "socks-proxy-agent": "^8.0.2",
-    "https-proxy-agent": "^7.0.2"
+    "socks-proxy-agent": "^8.0.2"
   },
-  "devDependencies": {},
   "engines": {
     "node": ">=16.0.0"
   }
