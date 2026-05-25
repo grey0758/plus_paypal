@@ -45,6 +45,50 @@ function initTables() {
         )
     `);
     
+    // pool_emails 表 (邮箱资产表)
+    database.exec(`
+        CREATE TABLE IF NOT EXISTS pool_emails (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email VARCHAR(255) NOT NULL,
+            password VARCHAR(512) DEFAULT '',
+            client_id VARCHAR(128) DEFAULT '',
+            refresh_token TEXT,
+            registered INTEGER DEFAULT 0,
+            registered_at DATETIME,
+            in_use INTEGER DEFAULT 0,
+            locked_at DATETIME,
+            locked_by VARCHAR(64),
+            sort_order INTEGER DEFAULT 0,
+            is_active INTEGER DEFAULT 1,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(email)
+        )
+    `);
+    
+    // access_tokens 表
+    database.exec(`
+        CREATE TABLE IF NOT EXISTS access_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email VARCHAR(255) NOT NULL,
+            access_token TEXT,
+            refresh_token TEXT,
+            id_token TEXT,
+            token_type VARCHAR(32) DEFAULT 'Bearer',
+            expires_in INTEGER,
+            expires_at DATETIME,
+            account_id VARCHAR(128),
+            user_id VARCHAR(128),
+            plan_type VARCHAR(32) DEFAULT 'plus',
+            sub VARCHAR(128),
+            user_data TEXT,
+            session_id VARCHAR(64),
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(email)
+        )
+    `);
+    
     // paypal_phones 表
     database.exec(`
         CREATE TABLE IF NOT EXISTS paypal_phones (
@@ -129,6 +173,22 @@ async function asyncWrapper(fn) {
 
 // ========== checkout_sessions 操作 ==========
 
+/**
+ * 保存 Checkout Session
+ */
+function saveCheckoutSession(email, checkoutData) {
+    const database = getDb();
+    const stmt = database.prepare(`
+        INSERT OR REPLACE INTO checkout_sessions (email, paypal_url, status, updated_at)
+        VALUES (?, ?, 'pending', CURRENT_TIMESTAMP)
+    `);
+    return stmt.run(email, checkoutData.url || '');
+}
+
+function saveCheckoutSessionAsync(email, checkoutData) {
+    return saveCheckoutSession(email, checkoutData);
+}
+
 async function getPendingSessionAsync() {
     return getPendingSession();
 }
@@ -159,7 +219,7 @@ function updateSessionStatus(id, status) {
 
 function insertSession(email, paypalUrl) {
     const database = getDb();
-    const stmt = database.prepare('INSERT INTO checkout_sessions (email, paypal_url, status) VALUES (?, ?, "pending")');
+    const stmt = database.prepare("INSERT INTO checkout_sessions (email, paypal_url, status) VALUES (?, ?, 'pending')");
     return stmt.run(email, paypalUrl);
 }
 
@@ -216,6 +276,203 @@ function insertPayPalPhone(phone, apiUrl, country = 'us') {
     const database = getDb();
     const stmt = database.prepare('INSERT OR IGNORE INTO paypal_phones (phone, api_url, country) VALUES (?, ?, ?)');
     return stmt.run(phone, apiUrl, country);
+}
+
+// ========== access_tokens 操作 ==========
+
+/**
+ * 保存 AccessToken
+ */
+function saveAccessToken(email, tokenData, sessionId = null) {
+    const database = getDb();
+    const stmt = database.prepare(`
+        INSERT OR REPLACE INTO access_tokens 
+        (email, access_token, refresh_token, id_token, token_type, expires_in, expires_at, 
+         account_id, user_id, plan_type, sub, user_data, session_id, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    `);
+    
+    const expiresAt = tokenData.expires_in
+        ? new Date(Date.now() + tokenData.expires_in * 1000).toISOString()
+        : null;
+    
+    return stmt.run(
+        email,
+        tokenData.access_token || null,
+        tokenData.refresh_token || null,
+        tokenData.id_token || null,
+        tokenData.token_type || 'Bearer',
+        tokenData.expires_in || null,
+        expiresAt,
+        tokenData.account_id || null,
+        tokenData.user_id || null,
+        tokenData.plan_type || 'plus',
+        tokenData.sub || null,
+        typeof tokenData.user_data === 'string' ? tokenData.user_data : JSON.stringify(tokenData.user_data || {}),
+        sessionId
+    );
+}
+
+async function saveAccessTokenAsync(email, tokenData, sessionId) {
+    return saveAccessToken(email, tokenData, sessionId);
+}
+
+/**
+ * 获取 AccessToken
+ */
+function getAccessToken(email) {
+    const database = getDb();
+    const stmt = database.prepare('SELECT * FROM access_tokens WHERE email = ? LIMIT 1');
+    return stmt.get(email);
+}
+
+async function getAccessTokenAsync(email) {
+    return getAccessToken(email);
+}
+
+// ========== pool_emails 操作 (邮箱资产表) ==========
+
+/**
+ * 获取可用的邮箱资产
+ */
+function getAvailableEmail() {
+    const database = getDb();
+    const stmt = database.prepare(`
+        SELECT * FROM pool_emails 
+        WHERE is_active = 1 AND in_use = 0 AND registered = 0
+        ORDER BY sort_order ASC, id ASC
+        LIMIT 1
+    `);
+    return stmt.get();
+}
+
+/**
+ * 锁定邮箱
+ */
+function lockEmail(email, lockedBy) {
+    const database = getDb();
+    const stmt = database.prepare(`
+        UPDATE pool_emails 
+        SET in_use = 1, locked_at = CURRENT_TIMESTAMP, locked_by = ?
+        WHERE email = ? AND in_use = 0
+    `);
+    return stmt.run(lockedBy, email);
+}
+
+/**
+ * 解锁邮箱
+ */
+function unlockEmail(email) {
+    const database = getDb();
+    const stmt = database.prepare(`
+        UPDATE pool_emails 
+        SET in_use = 0, locked_at = NULL, locked_by = NULL
+        WHERE email = ?
+    `);
+    return stmt.run(email);
+}
+
+/**
+ * 标记邮箱已注册
+ */
+function markEmailRegistered(email) {
+    const database = getDb();
+    const stmt = database.prepare(`
+        UPDATE pool_emails 
+        SET registered = 1, registered_at = CURRENT_TIMESTAMP, in_use = 0, locked_at = NULL, locked_by = NULL
+        WHERE email = ?
+    `);
+    return stmt.run(email);
+}
+
+/**
+ * 获取所有可用邮箱
+ */
+function getAllAvailableEmails(limit = 100) {
+    const database = getDb();
+    const stmt = database.prepare(`
+        SELECT * FROM pool_emails 
+        WHERE is_active = 1 AND registered = 0
+        ORDER BY id ASC
+        LIMIT ?
+    `);
+    return stmt.all(limit);
+}
+
+/**
+ * 获取邮箱统计信息
+ */
+function getEmailStats() {
+    const database = getDb();
+    const total = database.prepare('SELECT COUNT(*) as count FROM pool_emails').get();
+    const available = database.prepare('SELECT COUNT(*) as count FROM pool_emails WHERE is_active = 1 AND registered = 0 AND in_use = 0').get();
+    const registered = database.prepare('SELECT COUNT(*) as count FROM pool_emails WHERE registered = 1').get();
+    const inUse = database.prepare('SELECT COUNT(*) as count FROM pool_emails WHERE in_use = 1').get();
+    return {
+        total: total.count,
+        available: available.count,
+        registered: registered.count,
+        inUse: inUse.count
+    };
+}
+
+/**
+ * 批量插入邮箱
+ */
+function insertEmailsBatch(emails) {
+    const database = getDb();
+    const stmt = database.prepare(`
+        INSERT OR IGNORE INTO pool_emails (email, password, client_id, refresh_token, is_active, registered, in_use, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    `);
+    
+    const insertMany = database.transaction((items) => {
+        let count = 0;
+        for (const email of items) {
+            const result = stmt.run(
+                email.email,
+                email.password || '',
+                email.client_id || '',
+                email.refresh_token || '',
+                email.is_active !== undefined ? email.is_active : 1,
+                email.registered || 0,
+                email.in_use || 0
+            );
+            if (result.changes > 0) count++;
+        }
+        return count;
+    });
+    
+    return insertMany(emails);
+}
+
+// 异步版本
+async function getAvailableEmailAsync() {
+    return getAvailableEmail();
+}
+
+async function lockEmailAsync(email, lockedBy) {
+    return lockEmail(email, lockedBy);
+}
+
+async function unlockEmailAsync(email) {
+    return unlockEmail(email);
+}
+
+async function markEmailRegisteredAsync(email) {
+    return markEmailRegistered(email);
+}
+
+async function getAllAvailableEmailsAsync(limit) {
+    return getAllAvailableEmails(limit);
+}
+
+async function getEmailStatsAsync() {
+    return getEmailStats();
+}
+
+async function insertEmailsBatchAsync(emails) {
+    return insertEmailsBatch(emails);
 }
 
 // ========== oauth_phones 操作 ==========
@@ -434,6 +691,28 @@ module.exports = {
     updateSessionStatusAsync,
     insertSessionAsync,
     getAllSessionsAsync,
+    saveCheckoutSession,
+    saveCheckoutSessionAsync,
+    // access_tokens
+    saveAccessToken,
+    saveAccessTokenAsync,
+    getAccessToken,
+    getAccessTokenAsync,
+    // pool_emails (邮箱资产表)
+    getAvailableEmail,
+    lockEmail,
+    unlockEmail,
+    markEmailRegistered,
+    getAllAvailableEmails,
+    getEmailStats,
+    insertEmailsBatch,
+    getAvailableEmailAsync,
+    lockEmailAsync,
+    unlockEmailAsync,
+    markEmailRegisteredAsync,
+    getAllAvailableEmailsAsync,
+    getEmailStatsAsync,
+    insertEmailsBatchAsync,
     // paypal_phones
     getAvailablePayPalPhone,
     lockPayPalPhone,

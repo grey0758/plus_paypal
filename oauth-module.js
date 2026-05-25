@@ -22,7 +22,7 @@ const http = require('http');
 // 导入本项目模块
 const { BrowserChannel } = require('./bitbrowser-module/browser-channel');
 const { parseProxy } = require('./bitbrowser-module');
-const emailApi = require('./wyx66-email');
+const wremailModule = require('./wremail-module');
 const db = require('./database-module');
 const proxyModule = require('./proxy-module');
 
@@ -280,6 +280,19 @@ async function isCodexAuthPage(page) {
     }
 }
 
+async function isTimeoutErrorPage(page) {
+    try {
+        const bodyText = String(await page.textContent('body', { timeout: 3000 }).catch(() => '') || '');
+        const url = String(page.url() || '').toLowerCase();
+        return bodyText.includes('糟糕，出错了')
+            || bodyText.includes('Operation timed out')
+            || bodyText.includes('出错了')
+            || url.includes('error');
+    } catch (_) {
+        return false;
+    }
+}
+
 // ==================== 手机号验证 ====================
 
 const OTP_INPUT_SELECTORS = [
@@ -287,7 +300,13 @@ const OTP_INPUT_SELECTORS = [
     'input[inputmode="numeric"]',
     'input[name="code"]',
     'input[type="tel"]',
-    'input[type="text"]'
+    'input[maxlength="6"]',
+    'input[maxlength="8"]',
+    'input[aria-label*="code" i]',
+    'input[placeholder*="code" i]',
+    'input[placeholder*="验证码" i]',
+    'input[placeholder*="登录代码" i]',
+    'input[placeholder*="登录码" i]'
 ];
 
 /**
@@ -462,9 +481,16 @@ async function findVisibleOtpSelector(page, timeout = 30000) {
         await assertNotAddPhoneRequired(page);
         for (const selector of OTP_INPUT_SELECTORS) {
             const locator = page.locator(selector).first();
-            if (await locator.isVisible().catch(() => false)) {
-                return selector;
-            }
+            try {
+                if (await locator.isVisible({ timeout: 1000 })) {
+                    // 检查是否为只读或禁用
+                    const isReadonly = await locator.getAttribute('readonly') !== null;
+                    const isDisabled = await locator.isDisabled({ timeout: 500 }).catch(() => false);
+                    if (!isReadonly && !isDisabled) {
+                        return selector;
+                    }
+                }
+            } catch (_) {}
         }
         await page.waitForTimeout(500);
     }
@@ -495,16 +521,18 @@ async function waitForOtpInputReady(page, email, timeout = 45000) {
 
 async function submitOtpWithRetry(page, email, maxAttempts = 5) {
     let lastCode = '';
+    let lastOtpSelector = null;
     
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         // 获取验证码
         let code;
         try {
-            code = await emailApi.fetchEmailCode({
+            // 第一次获取不排除任何验证码，之后排除上次获取的
+            code = await wremailModule.fetchEmailCode({
                 email: email,
                 clientId: _emailCredentials.client_id,
                 refreshToken: _emailCredentials.refresh_token,
-                excludeCode: lastCode,
+                excludeCode: attempt === 1 ? '' : lastCode,
                 maxRetries: attempt === 1 ? 30 : 36,
                 interval: 5000
             });
@@ -516,19 +544,77 @@ async function submitOtpWithRetry(page, email, maxAttempts = 5) {
         
         // 等待输入框
         const otpSelector = await waitForOtpInputReady(page, email, 45000);
+        lastOtpSelector = otpSelector;
         
         console.log(`[OTP] 第 ${attempt} 次提交: ${code}`);
         await clearAndType(page, otpSelector, code);
         await sleep(Math.random() * 1000 + 500);
         await humanClick(page, 'button[type="submit"]');
-        await page.waitForTimeout(3000);
-        await assertNotAddPhoneRequired(page);
         
-        if (!(await isOtpIncorrect(page))) {
+        // 等待页面响应
+        await page.waitForTimeout(3000);
+        
+        // 检查页面状态
+        const currentUrl = page.url();
+        const isOtpPage = await isOneTimeCodePage(page);
+        const isPhonePage = await isAddPhoneRequiredPage(page);
+        
+        // 如果跳转到手机验证页面，处理手机验证
+        if (isPhonePage) {
+            console.log('[OTP] 检测到手机验证页面');
+            const resolved = await resolvePhoneVerification(page);
+            if (resolved) {
+                console.log('[OTP] 手机验证通过！');
+                return lastCode;
+            }
+        }
+        
+        // 如果不在 OTP 页面了（可能跳转到授权确认等），返回成功
+        if (!isOtpPage) {
+            console.log('[OTP] 已离开验证码页面，流程继续');
             return code;
         }
         
-        console.warn(`[OTP] 验证码错误，等待新验证码...`);
+        // 还在 OTP 页面，检查验证码是否错误
+        if (await isOtpIncorrect(page)) {
+            console.warn(`[OTP] 验证码错误，等待新验证码...`);
+        } else {
+            // 验证码可能被接受了，等待看页面变化
+            await page.waitForTimeout(2000);
+            
+            // 再次检查
+            if (!await isOneTimeCodePage(page)) {
+                console.log('[OTP] 验证码已接受，流程继续');
+                return code;
+            }
+            
+            // 检查是否出现超时错误页面
+            if (await isTimeoutErrorPage(page)) {
+                console.log('[OTP] 检测到超时错误页面，尝试重试...');
+                const retryBtn = page.locator('button').filter({ hasText: /重试|try again/i }).first();
+                if (await retryBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+                    await retryBtn.click({ force: true });
+                    await page.waitForTimeout(3000);
+                    
+                    // 点击重试后应该返回邮箱登录页面
+                    console.log('[OTP] 点击重试，等待返回邮箱登录页面...');
+                    await page.waitForTimeout(2000);
+                    
+                    // 检查是否回到了邮箱输入页面
+                    const emailInput = page.locator('input[type="email"], input[name="email"], input[placeholder*="email" i]').first();
+                    if (await emailInput.isVisible({ timeout: 10000 }).catch(() => false)) {
+                        console.log('[OTP] 重新输入邮箱...');
+                        await clearAndType(page, 'input[type="email"]', email);
+                        await sleep(Math.random() * 1000 + 500);
+                        await humanClick(page, 'button[type="submit"]');
+                        await page.waitForTimeout(3000);
+                        
+                        // 继续循环，获取新的验证码
+                        continue;
+                    }
+                }
+            }
+        }
     }
     
     throw new Error(`验证码重试超过 ${maxAttempts} 次`);
@@ -750,18 +836,79 @@ async function runOAuthFlow(email, options = {}) {
         
         // 8. 确认授权
         console.log('[Step 4] 确认授权...');
-        await page.waitForTimeout(2000);
-        await assertNotAddPhoneRequired(page);
         
-        // 检查是否已到达 callback 页面
+        // 多次检查和点击授权按钮
+        let authAttempts = 0;
+        const maxAuthAttempts = 10;
+        
+        while (authAttempts < maxAuthAttempts) {
+            authAttempts++;
+            await page.waitForTimeout(2000);
+            
+            const currentUrl = page.url();
+            
+            // 如果已经到达 callback 页面
+            if (currentUrl.includes('localhost:1455/auth/callback')) {
+                console.log('[Step 4] 已到达 callback 页面');
+                break;
+            }
+            
+            // 检查手机验证页面
+            if (await isAddPhoneRequiredPage(page)) {
+                console.log('[Step 4] 检测到手机验证页面');
+                const resolved = await resolvePhoneVerification(page);
+                if (resolved) {
+                    console.log('[Step 4] 手机验证通过');
+                } else {
+                    throw new Error('手机验证失败');
+                }
+            }
+            
+            // 检查 Codex 授权页面
+            if (await isCodexAuthPage(page)) {
+                console.log('[Step 4] Codex 授权页面已处理');
+            }
+            
+            // 检查是否出现超时错误页面
+            if (await isTimeoutErrorPage(page)) {
+                console.log('[Step 4] 检测到超时错误页面，尝试返回邮箱登录页面...');
+                const retryBtn = page.locator('button').filter({ hasText: /重试|try again/i }).first();
+                if (await retryBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+                    await retryBtn.click({ force: true });
+                    await page.waitForTimeout(2000);
+                    
+                    // 检查是否回到了邮箱输入页面
+                    const emailInput = page.locator('input[type="email"], input[name="email"], input[placeholder*="email" i]').first();
+                    if (await emailInput.isVisible({ timeout: 10000 }).catch(() => false)) {
+                        console.log('[Step 4] 重新输入邮箱...');
+                        await clearAndType(page, 'input[type="email"]', email);
+                        await sleep(Math.random() * 1000 + 500);
+                        await humanClick(page, 'button[type="submit"]');
+                        await page.waitForTimeout(3000);
+                        continue; // 继续循环
+                    }
+                }
+            }
+            
+            // 查找并点击授权/继续按钮
+            const continueBtn = page.locator('button[type="submit"]').filter({ hasText: /continue|authorize|allow|approve|sign in/i }).first();
+            if (await continueBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
+                console.log(`[Step 4] 点击授权按钮 (第${authAttempts}次)`);
+                await continueBtn.click({ force: true });
+            }
+            
+            // 等待页面跳转或变化
+            await page.waitForTimeout(1500);
+        }
+        
+        // 检查是否到达 callback 页面
         let code = null;
-        if (page.url().includes('localhost:1455/auth/callback')) {
-            console.log('[Step 4] 已到达 callback 页面');
-            const urlObj = new URL(page.url());
+        const finalUrl = page.url();
+        
+        if (finalUrl.includes('localhost:1455/auth/callback')) {
+            console.log('[Step 4] 从 URL 获取 code');
+            const urlObj = new URL(finalUrl);
             code = urlObj.searchParams.get('code');
-        } else {
-            await sleep(Math.random() * 1500 + 500);
-            await humanClick(page, 'button[type="submit"]');
         }
         
         // 9. 等待回调

@@ -31,11 +31,11 @@ const BROWSER_CONFIG = {
     }
 };
 
-// wyx66 API 配置
-const WYX66_CONFIG = {
-    apiBase: process.env.IMAP_API_BASE || 'https://app.wyx66.com',
-    defaultClientId: process.env.POOL_EMAIL_CLIENT_ID || '',
-    defaultRefreshToken: process.env.POOL_EMAIL_REFRESH_TOKEN || ''
+// wremail API 配置
+const WREMAIL_CONFIG = {
+    apiBase: 'http://wremail.cc',
+    getEmailsPath: '/api/GetLastEmails',
+    defaultClientId: '9e5f94bc-e8a4-4e73-b8be-63364c29d753'
 };
 
 // 登录配置
@@ -123,8 +123,8 @@ function getConfig(key) {
         case 'browser':
             value = BROWSER_CONFIG;
             break;
-        case 'wyx66':
-            value = WYX66_CONFIG;
+        case 'wremail':
+            value = WREMAIL_CONFIG;
             break;
         case 'login':
             value = LOGIN_CONFIG;
@@ -183,7 +183,7 @@ module.exports = {
     DB_CONFIG,
     BITBROWSER_CONFIG,
     BROWSER_CONFIG,
-    WYX66_CONFIG,
+    WREMAIL_CONFIG,
     LOGIN_CONFIG,
     PROXY_CONFIG,
     OAUTH_CONFIG,

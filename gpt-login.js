@@ -1,7 +1,7 @@
 /**
  * GPT 登录核心模块
  * 
- * 自动兼容注册和登录流程，通过 wyx66 邮件 API 获取验证码
+ * 自动兼容注册和登录流程，通过 wremail 邮件 API 获取验证码
  * 登录成功后打开新标签获取 /api/auth/session 的 JSON 数据
  */
 
@@ -10,7 +10,7 @@ const path = require('path');
 const fs = require('fs');
 
 const { BrowserChannel } = require('./bitbrowser-module/browser-channel');
-const emailApi = require('./wyx66-email');
+const wremailModule = require('./wremail-module');
 const db = require('./db');
 
 const OTP_INPUT_SELECTORS = [
@@ -247,7 +247,7 @@ async function submitOtpWithRetry(page, email, emailCredentials, password = '', 
         
         let code;
         try {
-            code = await emailApi.fetchEmailCode({
+            code = await wremailModule.fetchEmailCode({
                 email: normalizedEmail,
                 clientId: emailCredentials.client_id,
                 refreshToken: emailCredentials.refresh_token,

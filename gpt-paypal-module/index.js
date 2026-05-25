@@ -13,7 +13,7 @@ const axios = require('axios');
 
 // 子模块
 const { BrowserChannel } = require('../bitbrowser-module/browser-channel');
-const emailApi = require('../wyx66-email');
+const wyx66Module = require('../wyx66-module');
 const db = require('../db');
 
 // ============= 常量配置 =============
@@ -205,7 +205,7 @@ async function submitOtpWithRetry(page, email, emailCredentials, password = '', 
         
         let code;
         try {
-            code = await emailApi.fetchEmailCode({
+            code = await wyx66Module.fetchEmailCode({
                 email: normalizedEmail,
                 clientId: emailCredentials.client_id,
                 refreshToken: emailCredentials.refresh_token,

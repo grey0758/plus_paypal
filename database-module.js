@@ -15,10 +15,10 @@ const mysql = require('mysql2/promise');
 
 // 数据库配置
 const DB_CONFIG = {
-    host: process.env.DB_HOST || 'localhost',
+    host: process.env.DB_HOST || '103.73.161.157',
     port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
+    user: process.env.DB_USER || 'plus_app',
+    password: process.env.DB_PASSWORD || 'cwaQT9Zi2WkGHABtzrs5JuUMv1pb',
     database: process.env.DB_NAME || 'plus_papay',
     waitForConnections: true,
     connectionLimit: 10,

@@ -12,8 +12,8 @@
  * const result = await EmailCode.fetch(email, credentials, options);
  */
 
-// 复用 wyx66 模块
-const emailApi = require('./wyx66-module');
+// 复用 wremail 模块
+const wremailModule = require('./wremail-module');
 const db = require('./database-module');
 
 // 服务类型常量
@@ -66,7 +66,7 @@ async function fetchCode(email, credentials, options = {}) {
         `, [normalizedEmail, SERVICE_TYPE, sessionId, null, 'pending']);
         
         // 获取验证码
-        const code = await emailApi.fetchEmailCode({
+        const code = await wremailModule.fetchEmailCode({
             email: normalizedEmail,
             clientId: credentials.client_id,
             refreshToken: credentials.refresh_token,

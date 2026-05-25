@@ -9,7 +9,7 @@ const fs = require('fs');
 
 const { BrowserChannel } = require('./bitbrowser-module/browser-channel');
 const emailApi = require('./wyx66-email');
-const db = require('./db');
+const db = require('./sqlite-db');
 
 const OTP_INPUT_SELECTORS = [
     'input[autocomplete="one-time-code"]',
@@ -516,13 +516,13 @@ async function runLoginAndCheckout(email, options = {}) {
             user_data: JSON.stringify(sessionData)
         };
         
-        await db.saveAccessToken(email, tokenData, sessionId).catch(() => {});
-        await db.markEmailRegistered(email).catch(() => {});
+        db.saveAccessToken(email, tokenData, sessionId);
+        db.markEmailRegistered(email);
         
         // 保存 checkout session 到数据库
         if (checkoutData) {
             try {
-                await db.saveCheckoutSession(email, checkoutData);
+                db.saveCheckoutSession(email, checkoutData);
                 console.log('[Step 8] Checkout Session 已保存到数据库');
             } catch (e) {
                 console.error('[Step 8] 保存 Checkout Session 失败:', e.message);
