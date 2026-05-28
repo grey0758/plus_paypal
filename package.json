@@ -1,7 +1,7 @@
 {
   "name": "gpt-login-system",
   "version": "1.0.0",
-  "description": "GPT 登录系统 - 使用 BitBrowser 指纹浏览器 + wyx66 邮件 API 完成 GPT OAuth 登录",
+  "description": "GPT 登录系统 - 使用 BitBrowser 指纹浏览器 + wremail 邮件 API 完成 GPT OAuth 登录",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
@@ -10,7 +10,7 @@
     "batch": "node index.js batch",
     "test:email": "node index.js test:email",
     "test:browser": "node index.js test:browser",
-    "db:init": "node -e \"require('./db').getPool().query('SELECT 1').then(() => console.log('DB connected')).catch(e => console.error('DB error:', e.message))\""
+    "db:init": "node -e \"const db = require('./db'); console.log('SQLite DB connected:', db.getPool() ? 'OK' : 'FAILED')\""
   },
   "keywords": [
     "gpt",
@@ -27,7 +27,7 @@
     "better-sqlite3": "^12.10.0",
     "dotenv": "^16.3.1",
     "https-proxy-agent": "^7.0.2",
-    "mysql2": "^3.6.5",
+    "mysql2": "^3.22.3",
     "playwright": "^1.40.0",
     "playwright-extra": "^4.3.6",
     "puppeteer-extra-plugin-stealth": "^2.11.2",

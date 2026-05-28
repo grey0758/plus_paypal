@@ -2,7 +2,7 @@
  * GPT 登录系统主入口
  * 
  * 基于之前的 oauth_login.js 项目
- * 自动兼容注册和登录流程，通过 wyx66 邮件 API 获取验证码
+ * 自动兼容注册和登录流程，通过 wremail 邮件 API 获取验证码
  * 
  * 使用方式:
  *   node index.js <命令> [参数]
@@ -17,10 +17,12 @@
  */
 
 require('dotenv').config();
-const { runLoginFlow, exportProtocolFile } = require('./gpt-login');
-const db = require('./db');
-const { BrowserChannel } = require('./bitbrowser-module/browser-channel');
-const emailApi = require('./wyx66-email');
+const { runLoginFlow, exportProtocolFile } = require('./src/flows/gpt-login');
+const db = require('./src/core/db');
+const { BrowserChannel } = require('./src/browser/bitbrowser-module/browser-channel');
+const wremail = require('./src/services/wremail');
+const driver = require('./src/browser/driver');
+const errorTracker = require('./src/core/error-tracker');
 
 // 全局错误处理
 process.on('uncaughtException', (err) => {
@@ -115,11 +117,21 @@ async function loginWithEmail(email, emailCredentials, proxyUrl = '') {
         });
         
         if (result.success) {
-            // 保存 Token 到数据库
+            // 保存 Token 到数据库（统一到 flow1_sessions）
             if (result.token) {
-                await db.saveAccessToken(email, result.token, sessionId);
+                await db.saveFlow1Session(email, result.token, sessionId, {
+                    accessToken: result.token.access_token || '',
+                    refreshToken: result.token.refresh_token || '',
+                    idToken: result.token.id_token || '',
+                    expiresAt: result.token.expires_at || null,
+                    expiresIn: result.token.expires_in || null,
+                    userData: JSON.stringify(result.token),
+                    emailStatus: 'registered',
+                    status: 'completed',
+                    step: 'login_done'
+                });
             }
-            
+
             // 标记邮箱已注册
             await db.markEmailRegistered(email);
             
@@ -151,28 +163,28 @@ async function loginWithEmail(email, emailCredentials, proxyUrl = '') {
  * 测试邮件 API
  */
 async function testEmailApi() {
-    console.log('[Test] 测试 wyx66 邮件 API...');
+    console.log('[Test] 测试 wremail 邮件 API...');
     
     const testEmail = process.argv[2] || 'test@example.com';
     const clientId = process.env.POOL_EMAIL_CLIENT_ID;
     const refreshToken = process.env.POOL_EMAIL_REFRESH_TOKEN;
     
     if (!clientId || !refreshToken) {
-        console.error('[Test] 缺少 wyx66 API 凭证');
+        console.error('[Test] 缺少 wremail API 凭证');
         console.error('[Test] 请设置环境变量 POOL_EMAIL_CLIENT_ID 和 POOL_EMAIL_REFRESH_TOKEN');
         return;
     }
     
     try {
-        const code = await emailApi.fetchEmailCode({
-            email: testEmail,
-            clientId,
-            refreshToken,
-            maxRetries: 3,
-            interval: 3000
+        const result = await wremail.getCode(testEmail, clientId, refreshToken, (round) => {
+            if (round % 10 === 0) console.log(`[Test] 轮询 ${round}...`);
         });
         
-        console.log(`[Test] 获取到验证码: ${code}`);
+        if (result) {
+            console.log(`[Test] 获取到验证码: ${result.code}`);
+        } else {
+            console.log('[Test] 未获取到验证码');
+        }
     } catch (error) {
         console.error(`[Test] 获取验证码失败: ${error.message}`);
     }
@@ -245,6 +257,58 @@ async function batchLogin(count = 5) {
 }
 
 /**
+ * 统一流程编排器入口
+ */
+async function runOrchestrator() {
+    const orch = require('./orchestrator');
+    const args = process.argv.slice(3); // 去掉 node index.js orch
+    process.argv = ['node', 'orchestrator.js', ...args];
+    await orch.main();
+}
+
+/**
+ * 列出所有窗口状态
+ */
+async function listWindows() {
+    errorTracker.logInfo('CLI', '=== 窗口状态 ===');
+    const wins = await driver.listAll();
+    if (wins.length === 0) {
+        errorTracker.logInfo('CLI', '无运行中的窗口');
+    } else {
+        for (const w of wins) {
+            const status = w.status === 'running' ? '运行中' : '已关闭';
+            const error = w.isErrorKept ? ' [错误保持]' : '';
+            errorTracker.logInfo('CLI', `  ${w.name} | ${status}${error} | id=${w.id} | proxy=${w.proxy || '(无)'}`);
+        }
+    }
+    const stats = db.getFlow1Stats();
+    errorTracker.logInfo('CLI', `Flow1 统计: 总=${stats.total} 完成=${stats.completed} 失败=${stats.failed} 进行中=${stats.inProgress}`);
+    db.close();
+}
+
+/**
+ * 标记错误已修复
+ */
+async function fixError(sessionId) {
+    if (!sessionId) {
+        console.error('请提供会话ID');
+        console.error('用法: node index.js fix <sessionId>');
+        return;
+    }
+    const session = db.getFlow1Session(sessionId);
+    if (!session) {
+        errorTracker.logError('CLI', `会话不存在: ${sessionId}`);
+        return;
+    }
+    errorTracker.logInfo('CLI', `修复会话: ${session.email} (${sessionId})`);
+    if (session.window_id) {
+        driver.markFixed(session.window_id, 'manual');
+    }
+    errorTracker.markErrorFixed(sessionId, 'manual');
+    db.close();
+}
+
+/**
  * 显示帮助信息
  */
 function showHelp() {
@@ -253,7 +317,7 @@ GPT 登录系统 - 使用说明
 ================================
 
 基于之前的 oauth_login.js 项目
-自动兼容注册和登录流程，通过 wyx66 邮件 API 获取验证码
+自动兼容注册和登录流程，通过 wremail 邮件 API 获取验证码
 
 流程:
   1. 启动回调服务器 (localhost:1455)
@@ -273,6 +337,9 @@ GPT 登录系统 - 使用说明
   login <邮箱> [clientId] [refreshToken]  使用指定邮箱登录
   pool                                   从邮箱池获取并登录
   batch [数量]                           批量登录 (默认5个)
+  orch [参数]                            统一流程编排器 (orchestrator.js)
+  list                                   列出所有窗口状态
+  fix <sessionId>                        标记错误已修复，允许继续流程
   test:email [邮箱]                      测试邮件 API
   test:browser                           测试浏览器连接
   help                                   显示此帮助信息
@@ -286,9 +353,9 @@ GPT 登录系统 - 使用说明
   
   BITBROWSER_API_URL  BitBrowser API 地址 (默认: http://127.0.0.1:54345)
   
-  IMAP_API_BASE              wyx66 API 地址 (默认: https://app.wyx66.com)
-  POOL_EMAIL_CLIENT_ID       wyx66 API client_id
-  POOL_EMAIL_REFRESH_TOKEN   wyx66 API refresh_token
+  WREMAIL_API_BASE       wremail API 地址 (默认: http://wremail.cc)
+  POOL_EMAIL_CLIENT_ID       wremail API client_id
+  POOL_EMAIL_REFRESH_TOKEN   wremail API refresh_token
 
 示例:
   # 使用指定邮箱登录
@@ -350,7 +417,22 @@ async function main() {
             case 'test:browser':
                 await testBrowser();
                 break;
-                
+
+            case 'orch':
+                // 统一流程编排器入口
+                await runOrchestrator();
+                break;
+
+            case 'list':
+                // 列出所有窗口状态
+                await listWindows();
+                break;
+
+            case 'fix':
+                // 标记错误已修复
+                await fixError(args[1]);
+                break;
+
             case 'help':
             default:
                 showHelp();

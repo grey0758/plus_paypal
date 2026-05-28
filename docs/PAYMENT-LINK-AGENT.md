@@ -21,7 +21,7 @@
 | Node.js | 18+ | 后端运行环境 |
 | Playwright | ^1.40+ | 浏览器自动化控制 |
 | BitBrowser API | - | 反指纹浏览器管理 |
-| wyx66 Email API | - | 临时邮箱验证码接收 |
+| wremail Email API | - | 临时邮箱验证码接收 |
 | axios | ^1.6+ | HTTP 请求库 |
 | mysql2 | ^3.6+ | MySQL 数据库连接 |
 
@@ -47,7 +47,7 @@ npm install playwright axios mysql2 dotenv
    └─> page.click('button[type="submit"]')
 
 4. 获取验证码
-   └─> wyx66 Email API 轮询获取
+   └─> wremail Email API 轮询获取
    └─> 输入验证码后提交
 
 5. 等待登录成功
@@ -483,7 +483,7 @@ async function createCheckoutSession(page, accessToken) {
 const path = require('path');
 const fs = require('fs');
 const { BrowserChannel } = require('./browser-channel');
-const emailApi = require('./wyx66-email');
+const wremail = require('./wremail-module');
 const db = require('./db');
 
 // ============= PayPal 长链接生成 =============

@@ -3,3 +3,13 @@ node_modules/
 *.log
 debug_*/
 .DS_Store
+
+# SQLite 数据库
+data/
+
+# 输出目录（自动生成）
+snapshots/
+logs/
+exports/
+product_files/
+archive/

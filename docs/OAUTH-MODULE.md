@@ -9,7 +9,7 @@
 - **BitBrowser 指纹浏览器** - 使用本机 BitBrowser 模块自动代理 US
 - **最强指纹模式** - 关闭浏览器时删除窗口，确保指纹纯净
 - **手机号验证** - 使用本机数据库模块获取 OAuth 手机号和验证码
-- **邮箱验证码** - 使用 wyx66 API 获取邮箱验证码
+- **邮箱验证码** - 使用 wremail API 获取邮箱验证码
 - **OAuth 回调** - 启动本地回调服务器获取授权码
 - **Token 交换** - 使用 PKCE 协议交换 access_token 和 refresh_token
 - **协议文件导出** - 导出 CPA 和 sub2api 协议文件
@@ -69,7 +69,7 @@ plus_paypal/
 ├── oauth-runner.js        # 入口文件
 ├── browser-channel.js     # 浏览器通道模块
 ├── bitbrowser-module.js   # BitBrowser 指纹浏览器模块
-├── wyx66-email.js        # 邮箱验证码获取模块
+├── wremail-module.js     # 邮箱验证码获取模块
 ├── database-module.js     # 数据库操作模块
 ├── proxy-module.js       # 代理配置模块
 └── product_files/        # 协议文件输出目录
@@ -147,7 +147,7 @@ DB_NAME=plus_papay
 BITBROWSER_API_URL=http://127.0.0.1:54345
 
 # 邮箱 API 配置
-IMAP_API_BASE=https://app.wyx66.com
+WREMAIL_API_BASE=http://wremail.cc
 POOL_EMAIL_CLIENT_ID=your_client_id
 POOL_EMAIL_REFRESH_TOKEN=your_refresh_token
 
@@ -218,7 +218,7 @@ CREATE TABLE pool_emails (
    ↓
 4. 输入邮箱，等待验证码
    ↓
-5. 通过 wyx66 API 获取邮箱验证码
+5. 通过 wremail API 获取邮箱验证码
    ↓
 6. 提交验证码
    ↓

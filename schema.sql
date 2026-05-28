@@ -151,21 +151,29 @@ CREATE TABLE IF NOT EXISTS proxy_assets (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================
--- 8. Auth 手机号表 (用于手机验证)
+-- 8. OAuth 手机号表 (用于手机验证)
 -- ============================================
-CREATE TABLE IF NOT EXISTS auth_phone_assets (
+CREATE TABLE IF NOT EXISTS oauth_phones (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     phone VARCHAR(32) NOT NULL COMMENT '手机号',
     api_key VARCHAR(255) NOT NULL DEFAULT '' COMMENT '接码 API key',
     api_url VARCHAR(512) NOT NULL DEFAULT '' COMMENT '接码 API URL',
+    country VARCHAR(8) DEFAULT 'US' COMMENT '国家',
     status VARCHAR(16) NOT NULL DEFAULT '可用' COMMENT '状态: 可用/禁用',
     disabled_reason VARCHAR(255) NULL DEFAULT NULL COMMENT '禁用原因',
     usage_count INT NOT NULL DEFAULT 0 COMMENT '使用次数',
+    max_usage INT NOT NULL DEFAULT 5 COMMENT '最大使用次数',
+    sort_order INT NOT NULL DEFAULT 0 COMMENT '排序',
+    is_active TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否启用',
     in_use TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否正在使用',
     locked_at TIMESTAMP NULL DEFAULT NULL COMMENT '锁定时间',
     locked_by VARCHAR(64) NULL DEFAULT NULL COMMENT '锁定者',
+    fail_count INT NOT NULL DEFAULT 0 COMMENT '失败次数',
+    last_used_at TIMESTAMP NULL DEFAULT NULL COMMENT '上次使用时间',
+    last_success_at TIMESTAMP NULL DEFAULT NULL COMMENT '上次成功时间',
+    success_count INT NOT NULL DEFAULT 0 COMMENT '成功次数',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uniq_auth_phone_assets_phone (phone),
-    KEY idx_auth_phone_assets_pick (in_use, status, id)
+    UNIQUE KEY uniq_oauth_phones_phone (phone),
+    KEY idx_oauth_phones_pick (in_use, status, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

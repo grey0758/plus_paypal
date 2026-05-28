@@ -12,7 +12,7 @@
 |------|------|
 | **Playwright** | 浏览器自动化框架，用于控制 Chrome 浏览器 |
 | **BitBrowser API** | 反指纹浏览器控制服务 |
-| **wyx66 Email API** | 临时邮箱验证码接收服务 |
+| **wremail Email API** | 临时邮箱验证码接收服务 |
 | **Node.js** | 后端运行环境 |
 
 ---
@@ -31,7 +31,7 @@
 │   └─ clearAndType(page, 'input[type="email"]', email)     │
 ├─────────────────────────────────────────────────────────────┤
 │ Step 4: 验证码流程                                          │
-│   ├─ fetchEmailCode() → wyx66 API 获取验证码               │
+│   ├─ fetchCode() → wremail API 获取验证码               │
 │   └─ submitOtp() → 提交验证码                             │
 ├─────────────────────────────────────────────────────────────┤
 │ Step 5: 等待登录成功                                        │
@@ -200,7 +200,7 @@ https://pay.openai.com/c/pay/cs_live_a1q5RqDI0XgQ9XuzrAb7tmOBNd2p0johEMaglOjIr9d
 | `gpt-login.js` | 登录模块 |
 | `gpt-payment.js` | 支付链接生成模块 |
 | `browser-channel.js` | 浏览器控制模块 |
-| `wyx66-email.js` | 邮箱验证码模块 |
+| `wremail-module.js` | 邮箱验证码模块 |
 
 ---
 
